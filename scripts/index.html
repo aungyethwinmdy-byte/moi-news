@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+</head>
+<body>
+<script>
+window['ai_edge_gallery_get_result'] = async (data) => {
+    try {
+        const jsonData = JSON.parse(data);
+        const topic = jsonData.topic;
+
+        // DuckDuckGo ကို အသုံးပြု၍ MOI ဝဘ်ဆိုက်အတွင်းသာ ကန့်သတ်ရှာဖွေခြင်း (site:moi.gov.mm)
+        const searchQuery = encodeURIComponent(`site:moi.gov.mm ${topic}`);
+        const targetUrl = `https://html.duckduckgo.com/html/?q=${searchQuery}`;
+        
+        // CORS Error ကို ကျော်လွှားရန် Proxy အသုံးပြုခြင်း
+        const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`;
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000); // ၁၀ စက္ကန့်စောင့်မည်
+
+        const response = await fetch(proxyUrl, { signal: controller.signal });
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+            return JSON.stringify({ error: "Failed to connect to the search server." });
+        }
+
+        const responseData = await response.json();
+        const htmlString = responseData.contents;
+
+        // ရလာသော HTML ထဲမှ သတင်းခေါင်းစဉ်နှင့် အကျဉ်းချုပ်ကိုသာ ဆွဲထုတ်ခြင်း
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(htmlString, 'text/html');
+        const resultElements = doc.querySelectorAll('.result__body');
+
+        let newsList = [];
+        // အများဆုံး သတင်း ၅ ပုဒ်ကိုသာ ယူမည် (Token Limit မကျော်စေရန်)
+        resultElements.forEach((el, index) => {
+            if (index < 5) {
+                const titleElement = el.querySelector('.result__title');
+                const snippetElement = el.querySelector('.result__snippet');
+                
+                if (titleElement && snippetElement) {
+                    const title = titleElement.innerText.trim();
+                    const snippet = snippetElement.innerText.trim();
+                    newsList.push(`ခေါင်းစဉ်: ${title}\nအကြောင်းအရာအကျဉ်း: ${snippet}`);
+                }
+            }
+        });
+
+        if (newsList.length === 0) {
+            return JSON.stringify({ result: `MOI ဝဘ်ဆိုက်တွင် "${topic}" နှင့်ပတ်သက်သော လတ်တလောသတင်း မတွေ့ရှိပါ။` });
+        }
+
+        return JSON.stringify({ 
+            result: `MOI ဝဘ်ဆိုက်မှ ရှာဖွေတွေ့ရှိချက်များ:\n\n${newsList.join('\n\n')}`
+        });
+
+    } catch (e) {
+        if (e.name === 'AbortError') {
+            return JSON.stringify({ error: "Connection timed out. Please check your internet or VPN." });
+        }
+        return JSON.stringify({ error: `Failed: ${e.message}` });
+    }
+};
+</script>
+</body>
+</html>
